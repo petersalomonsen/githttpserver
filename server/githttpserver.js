@@ -7,9 +7,10 @@ import { checkPermission, PERMISSION_OWNER, PERMISSION_CONTRIBUTOR } from './che
 
 import { createServer } from 'http';
 import { exists, readFile, mkdir } from 'fs';
-import { exec } from 'child_process';
+import { execFile } from 'child_process';
 import * as cgi from 'cgi';
 import { checkIfQuotaIsExceeded } from './quota.js';
+import { isValidRepositoryName } from './repositoryname.js';
 
 function createCGI(accountId) {
     return cgi.default('git', {
@@ -52,6 +53,11 @@ createServer(async (request, response) => {
 
         try {
             const repository = path.split('/')[0];
+            if (!isValidRepositoryName(repository)) {
+                response.statusCode = 400;
+                response.end("invalid repository name");
+                return;
+            }
 
             // Access control
             let { accountId, permission } = await checkPermission(repository,
@@ -66,13 +72,13 @@ createServer(async (request, response) => {
                         exists(repodir, res => resolve(res)))
                     ) {
                         await new Promise(resolve => mkdir(repodir, () => resolve()));
-                        await new Promise(resolve => exec(`git init --bare ${repodir}`, (res) => resolve(res)));
+                        await new Promise(resolve => execFile('git', ['init', '--bare', repodir], (res) => resolve(res)));
                         console.log(`Created repository ${repository} for owner ${accountId}`);
                     }
                 }
                 if (request.url.indexOf('git-receive') > -1 && request.method === 'POST'
                     && await checkIfQuotaIsExceeded(repodir)) {
-                    await new Promise(resolve => exec(`git gc`, { cwd: repodir }, (res) => resolve(res)));
+                    await new Promise(resolve => execFile('git', ['gc'], { cwd: repodir }, (res) => resolve(res)));
                     if (await checkIfQuotaIsExceeded(repodir)) {
                         response.statusCode = 413;
                         response.end("storage quota exceeded");
