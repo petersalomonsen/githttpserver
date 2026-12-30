@@ -10,6 +10,8 @@
 // JS must go through git.writeFile (and removed through opfsRemoveTree) to
 // reach OPFS. Whatever git itself writes is persisted by the build.
 
+import { pushRefusal } from './pushresult.js';
+
 const WASM_GIT_BASE = 'https://cdn.jsdelivr.net/npm/wasm-git@0.0.17/';
 
 let accessToken = null;
@@ -303,6 +305,10 @@ const handlers = {
         requireRepo();
         const pulled = await pull();
         await runChecked(['push']);
+        if (lastRequest?.responseURL.endsWith('/git-receive-pack')) {
+            const reason = pushRefusal(new Uint8Array(lastRequest.response));
+            if (reason) throw new Error(`The server refused the push.\n${reason}`);
+        }
         return pulled;
     },
 };

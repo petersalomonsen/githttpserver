@@ -12,3 +12,5 @@ For authentication and access control the [near-protocol](https://near.org) bloc
 From the browser side a token is created and signed using the private keys stored in the browser. The server checks the signature and query the smart contract for access rights to the requested repository.
 
 A repository must be registered in the contract before anyone can use it, which costs a symbolic 0.1 NEAR. It reserves the name, prevents abuse and supports the project. The owner decides who can read and write, and can give `ANONYMOUS` read access to make the repository public.
+
+Every new commit must have the NEAR account that pushes it as both author and committer (`user.name` and `user.email`), so the history shows who really made a change. This is checked by a standard git hook, [server/hooks/pre-receive](server/hooks/pre-receive). It also means that you cannot push commits made by others, such as the history of an existing project.

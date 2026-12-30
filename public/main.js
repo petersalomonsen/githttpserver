@@ -493,6 +493,8 @@ $('previewbutton').onclick = () => {
 // ---- commit / pull / push --------------------------------------------------
 
 async function commit({ pushAfter = false } = {}) {
+    // The server only accepts commits from the account that pushes them
+    if (!await requireSignIn('Committing')) return;
     await refreshTree();
     const changes = changedPaths();
     const unsaved = state.tabs.filter(t => t.dirty);
@@ -527,6 +529,7 @@ async function commit({ pushAfter = false } = {}) {
                 h('button', { type: 'button', class: 'primary', onclick: () => submit(true) }, 'Commit & Push')));
     });
     if (!result) return;
+    await configureUser();
     await busy('git commit', () => git('commit', { message: result.message }));
     await refreshTree();
     if (result.push) await push();
@@ -692,6 +695,7 @@ async function setPermissions() {
 async function terminalAccess() {
     if (!await requireSignIn('Terminal git access')) return;
     const token = await near.createAccessToken();
+    const accountId = near.currentAccountId();
     const snippet = (text) => {
         const pre = h('pre', {}, text);
         return h('div', {}, pre, h('button', {
@@ -704,9 +708,11 @@ async function terminalAccess() {
     };
     await alert('Terminal git access',
         h('p', {}, 'Clone'),
-        snippet(`git clone -c http.extraheader="Authorization: Bearer ${token}" ${state.url}`),
+        snippet(`git clone -c user.name=${accountId} -c user.email=${accountId} -c http.extraheader="Authorization: Bearer ${token}" ${state.url}`),
         h('p', {}, 'Configure the token in an existing clone'),
         snippet(`git config http.extraheader "Authorization: Bearer ${token}"`),
+        h('p', {}, 'Commit as your NEAR account. The server refuses commits in any other name'),
+        snippet(`git config user.name ${accountId} && git config user.email ${accountId}`),
         h('p', { class: 'warning' }, 'The token is valid for 24 hours.'));
 }
 
