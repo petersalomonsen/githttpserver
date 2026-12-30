@@ -7,14 +7,18 @@ import { checkPermission, PERMISSION_OWNER, PERMISSION_CONTRIBUTOR } from './che
 
 import { createServer } from 'http';
 import { exists, readFile, mkdir } from 'fs';
+import { fileURLToPath } from 'url';
 import { execFile } from 'child_process';
 import * as cgi from 'cgi';
 import { checkIfQuotaIsExceeded } from './quota.js';
 import { isValidRepositoryName } from './repositoryname.js';
 
+// Checks that commits are from the account that pushes them, see hooks/pre-receive
+const hooksdir = fileURLToPath(new URL('./hooks', import.meta.url));
+
 function createCGI(accountId) {
     return cgi.default('git', {
-        args: ['http-backend'],
+        args: ['-c', `core.hooksPath=${hooksdir}`, 'http-backend'],
         stderr: process.stderr,
         env: {
             'GIT_PROJECT_ROOT': process.env.GIT_PROJECT_ROOT,
