@@ -190,7 +190,13 @@ const handlers = {
             // A refused clone leaves no directory to enter; say why it was refused.
             if (!refusal()) throw e;
         }
-        if (refusal()) throw new Error(refusal());
+        if (refusal()) {
+            const reason = refusal();
+            // Nothing was cloned (and git.clone removed any earlier copy): do not
+            // leave an empty repository behind.
+            await git.removeRepo(repoName);
+            throw new Error(reason);
+        }
         if (!FS.analyzePath(`${repoDir()}/.git`).exists) {
             throw new Error('clone failed');
         }

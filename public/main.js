@@ -139,6 +139,7 @@ async function clone() {
         if (!ok) return;
     }
     if (url !== state.url) await openRepository(url);
+    setCloned(false);
     await busy(`git clone ${url}`, async () => {
         await configureUser();
         await git('clone', { url });
