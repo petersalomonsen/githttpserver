@@ -3,13 +3,14 @@
  * Set the GIT_PROJECT_ROOT environment variable to point to location of your git repositories.
  */
 
-import { checkPermission, PERMISSION_OWNER, PERMISSION_CONTRIBUTOR, PERMISSION_FREE } from './checkpermission.js';
+import { checkPermission, PERMISSION_OWNER, PERMISSION_CONTRIBUTOR } from './checkpermission.js';
 
 import { createServer } from 'http';
 import { exists, readFile, mkdir } from 'fs';
-import { exec } from 'child_process';
+import { execFile } from 'child_process';
 import * as cgi from 'cgi';
 import { checkIfQuotaIsExceeded } from './quota.js';
+import { isValidRepositoryName } from './repositoryname.js';
 
 function createCGI(accountId) {
     return cgi.default('git', {
@@ -24,6 +25,14 @@ function createCGI(accountId) {
 };
 
 const publicdir = `${process.cwd()}/public`;
+const contentTypes = {
+    'html': 'text/html; charset=utf-8',
+    'js': 'application/javascript',
+    'css': 'text/css',
+    'json': 'application/json',
+    'svg': 'image/svg+xml',
+    'wasm': 'application/wasm'
+};
 
 createServer(async (request, response) => {
     let path = request.url.substring(1).split(/\?/)[0];
@@ -44,13 +53,18 @@ createServer(async (request, response) => {
 
         try {
             const repository = path.split('/')[0];
+            if (!isValidRepositoryName(repository)) {
+                response.statusCode = 400;
+                response.end("invalid repository name");
+                return;
+            }
 
             // Access control
             let { accountId, permission } = await checkPermission(repository,
                 request.headers.authorization ? request.headers.authorization.substring('Bearer '.length) : 'ANONYMOUS'
             );
             // Invoke git            
-            if (permission & (PERMISSION_OWNER | PERMISSION_CONTRIBUTOR | PERMISSION_FREE)) {
+            if (permission & (PERMISSION_OWNER | PERMISSION_CONTRIBUTOR)) {
                 const repodir = `${process.env.GIT_PROJECT_ROOT}/${repository}`;
                 if (permission & (PERMISSION_OWNER)) {
                     // Create repo if not exists
@@ -58,13 +72,13 @@ createServer(async (request, response) => {
                         exists(repodir, res => resolve(res)))
                     ) {
                         await new Promise(resolve => mkdir(repodir, () => resolve()));
-                        await new Promise(resolve => exec(`git init --bare ${repodir}`, (res) => resolve(res)));
+                        await new Promise(resolve => execFile('git', ['init', '--bare', repodir], (res) => resolve(res)));
                         console.log(`Created repository ${repository} for owner ${accountId}`);
                     }
                 }
                 if (request.url.indexOf('git-receive') > -1 && request.method === 'POST'
                     && await checkIfQuotaIsExceeded(repodir)) {
-                    await new Promise(resolve => exec(`git gc`, { cwd: repodir }, (res) => resolve(res)));
+                    await new Promise(resolve => execFile('git', ['gc'], { cwd: repodir }, (res) => resolve(res)));
                     if (await checkIfQuotaIsExceeded(repodir)) {
                         response.statusCode = 413;
                         response.end("storage quota exceeded");
@@ -87,10 +101,9 @@ createServer(async (request, response) => {
             response.end("invalid token");
         }
     } else if (await new Promise(resolve => exists(`${publicdir}/${path}`, res => resolve(res)))) {
-        if (path.indexOf('.js') === path.length - 3) {
-            response.setHeader('Content-Type', 'application/javascript');
-        } else if (path.indexOf('.wasm') === path.length - 5) {
-            response.setHeader('Content-Type', 'application/wasm');
+        const contentType = contentTypes[path.substring(path.lastIndexOf('.') + 1)];
+        if (contentType) {
+            response.setHeader('Content-Type', contentType);
         }
         response.end(await new Promise(resolve => readFile(`${publicdir}/${path}`, (err, data) => resolve(data))));
     } else {

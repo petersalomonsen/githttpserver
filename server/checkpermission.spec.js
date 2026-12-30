@@ -264,7 +264,7 @@ describe('checkpermission', function () {
             {
                 path: 'test',
                 account_id: 'ANONYMOUS',
-                permission: 0x08  // PERMISSION_FREE
+                permission: PERMISSION_READER
             },
             '300000000000000',
             '100000000000000000000000'
@@ -280,6 +280,30 @@ describe('checkpermission', function () {
     it('should allow anonymous reads for the default test repository', async () => {
         const result = await checkPermission('test', 'ANONYMOUS');
         assert.equal(result.permission, PERMISSION_READER);
+    });
+
+    it('should give no access to a repository that is not registered, until it is registered', async () => {
+        const path = 'unregistered';
+        const tokenMessage = Buffer.from(JSON.stringify({
+            accountId: contractAccountId,
+            iat: new Date().getTime()
+        })).toString('base64');
+        const signature = contractKeyPair.sign(Buffer.from(sha256.array(Buffer.from(tokenMessage))));
+        const accessToken = tokenMessage + '.' + Buffer.from(signature.signature).toString('base64');
+
+        assert.equal((await checkPermission(path, 'ANONYMOUS')).permission, 0);
+        assert.equal((await checkPermission(path, accessToken)).permission, 0);
+
+        await functionCall(
+            contractAccountId,
+            contractAccountId,
+            'set_permission',
+            { path, account_id: contractAccountId, permission: PERMISSION_OWNER },
+            '300000000000000',
+            '100000000000000000000000'
+        );
+        assert.equal((await checkPermission(path, accessToken)).permission, PERMISSION_OWNER);
+        assert.equal((await checkPermission(path, 'ANONYMOUS')).permission, 0);
     });
 
     it('should become owner of repository', async () => {
