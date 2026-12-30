@@ -5,6 +5,8 @@ import { default as nearApi } from 'near-api-js';
 export const PERMISSION_OWNER = 0x01;
 export const PERMISSION_CONTRIBUTOR = 0x02;
 export const PERMISSION_READER = 0x04;
+// The contract's answer for a name nobody has registered: the name is free to
+// claim. It does not give access to a repository.
 export const PERMISSION_FREE = 0x08;
 
 let nearconfig = {
@@ -19,6 +21,8 @@ let nearconfig = {
 
 const permissionCache = {};
 const TOKEN_EXPIRY_TIME = 24 * 60 * 60 * 1000;
+// How long a changed permission can take to have effect
+const PERMISSION_CACHE_TIME = 5 * 60 * 1000;
 
 export function use_testnet(contractName) {
     nearconfig = {
@@ -50,6 +54,8 @@ export async function checkPermission(repository, token) {
             console.log('token has expired for', cachedPermission.accountId, 'to repository', repository);
             delete permissionCache[permissionCacheKey];
             return { accountId: cachedPermission.accountId, permission: 0 };
+        } else if (cachedPermission.checkedAt + PERMISSION_CACHE_TIME < new Date().getTime()) {
+            delete permissionCache[permissionCacheKey];
         } else {
             return cachedPermission;
         }
@@ -67,8 +73,8 @@ export async function checkPermission(repository, token) {
 
         const permission = await contract.get_permission({ account_id: 'ANONYMOUS', path: repository });
         if (permission === PERMISSION_FREE) {
-            console.log('ANONYMOUS read permission granted to repository', repository);
-            return { accountId: 'ANONYMOUS', permission: PERMISSION_READER };
+            console.log('repository', repository, 'is not registered');
+            return { accountId: 'ANONYMOUS', permission: 0 };
         } else {
             console.log('Permission', permission, 'granted for ANONYMOUS to repository', repository);
             return { accountId: 'ANONYMOUS', permission: permission };
@@ -117,10 +123,17 @@ export async function checkPermission(repository, token) {
                 "viewMethods": ['get_permission']
             });
         const permission = await contract.get_permission({ account_id: account.accountId, path: repository });
+        if (permission === PERMISSION_FREE) {
+            console.log('repository', repository, 'is not registered');
+            return { accountId: account.accountId, permission: 0 };
+        }
         console.log('permission', permission, 'granted for user', account.accountId, 'to repository', repository);
 
-        const result = { accountId: account.accountId, permission: permission, iat: msgobj.iat };
-        permissionCache[`${token}_${repository}`] = result;
+        const result = { accountId: account.accountId, permission: permission, iat: msgobj.iat, checkedAt: new Date().getTime() };
+        if (permission) {
+            // A refusal is not remembered, so that registering the name or being given access works right away
+            permissionCache[permissionCacheKey] = result;
+        }
         return result;
     } else {
         console.log('no permission for user', account.accountId, 'to repository', repository);

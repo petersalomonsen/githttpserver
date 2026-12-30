@@ -16,6 +16,7 @@ let accessToken = null;
 const DEFAULT_IDENTITY = { name: 'wasm-git user', email: 'anonymous@wasm-git' };
 let identity = { ...DEFAULT_IDENTITY };
 let repoName = null;
+let lastRequest = null;
 let stdout = '';
 let stderr = '';
 let capture = false;
@@ -25,6 +26,7 @@ let capture = false;
 XMLHttpRequest.prototype._open = XMLHttpRequest.prototype.open;
 XMLHttpRequest.prototype.open = function (method, url, async, user, password) {
     this._open(method, url, async, user, password);
+    lastRequest = this;
     if (accessToken) {
         this.setRequestHeader('Authorization', `Bearer ${accessToken}`);
     }
@@ -65,9 +67,19 @@ async function run(args) {
     return { stdout, stderr };
 }
 
+/** What the server said, if it refused the last request. */
+function refusal() {
+    if (!(lastRequest?.status >= 400)) return null;
+    let reason = '';
+    try { reason = new TextDecoder().decode(lastRequest.response).trim().substring(0, 200); } catch (e) { /* not binary */ }
+    return `HTTP ${lastRequest.status}${reason ? `: ${reason}` : ''}`;
+}
+
 /** Like run, but treats anything on stderr as failure. */
 async function runChecked(args) {
+    lastRequest = null;
     const out = await run(args);
+    if (refusal()) throw new Error(refusal());
     if (out.stderr.trim()) {
         throw new Error(`git ${args[0]}: ${out.stderr.trim()}`);
     }
@@ -171,7 +183,14 @@ const handlers = {
     async clone({ url }) {
         repoName = repoNameFromUrl(url);
         postMessage({ log: `git clone ${url}` });
-        await git.clone(url, repoName);
+        lastRequest = null;
+        try {
+            await git.clone(url, repoName);
+        } catch (e) {
+            // A refused clone leaves no directory to enter; say why it was refused.
+            if (!refusal()) throw e;
+        }
+        if (refusal()) throw new Error(refusal());
         if (!FS.analyzePath(`${repoDir()}/.git`).exists) {
             throw new Error('clone failed');
         }

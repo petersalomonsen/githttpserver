@@ -3,7 +3,7 @@
  * Set the GIT_PROJECT_ROOT environment variable to point to location of your git repositories.
  */
 
-import { checkPermission, PERMISSION_OWNER, PERMISSION_CONTRIBUTOR, PERMISSION_FREE } from './checkpermission.js';
+import { checkPermission, PERMISSION_OWNER, PERMISSION_CONTRIBUTOR } from './checkpermission.js';
 
 import { createServer } from 'http';
 import { exists, readFile, mkdir } from 'fs';
@@ -58,7 +58,7 @@ createServer(async (request, response) => {
                 request.headers.authorization ? request.headers.authorization.substring('Bearer '.length) : 'ANONYMOUS'
             );
             // Invoke git            
-            if (permission & (PERMISSION_OWNER | PERMISSION_CONTRIBUTOR | PERMISSION_FREE)) {
+            if (permission & (PERMISSION_OWNER | PERMISSION_CONTRIBUTOR)) {
                 const repodir = `${process.env.GIT_PROJECT_ROOT}/${repository}`;
                 if (permission & (PERMISSION_OWNER)) {
                     // Create repo if not exists
